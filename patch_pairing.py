@@ -1,4 +1,4 @@
-"""Adds phone-number pairing (PAIR_PHONE) to the Hermes WhatsApp bridge. Usage: patch_pairing.py bridge.js"""
+"""Adds phone-number pairing (PAIR_PHONE) and a group list file to the Hermes WhatsApp bridge. Usage: patch_pairing.py bridge.js"""
 import pathlib
 import sys
 
@@ -32,6 +32,18 @@ replace_once(
     } else if (qr) {
 """,
 )
+
+# Every 30 seconds, save the groups (id and name) for groups.py to read.
+source += """
+import { writeFileSync as writeGroupsFile } from 'node:fs';
+setInterval(async () => {
+  try {
+    const all = await sock.groupFetchAllParticipating();
+    const list = Object.values(all).map((g) => ({ id: g.id, name: g.subject }));
+    writeGroupsFile('/root/.hermes/groups.json', JSON.stringify(list));
+  } catch {}
+}, 30000).unref();
+"""
 
 path.write_text(source, encoding="utf-8")
 print("pairing patch applied")
