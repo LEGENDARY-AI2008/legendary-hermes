@@ -2,7 +2,7 @@
 set -euo pipefail
 : "${WEB_PASSWORD:?}" "${BACKUP_KEY:?}" "${DATABASE_URL:?}" "${OPENROUTER_API_KEY:?}" "${WHATSAPP_ALLOWED_USERS:?}"
 H="$HOME/.hermes"
-mkdir -p "$H" "$HOME/repo"
+mkdir -p "$H/whatsapp/session" "$HOME/repo"
 cp /app/SOUL.md "$H/SOUL.md"
 env | grep -E '^(WHATSAPP_|OPENROUTER_API_KEY=)' > "$H/.env"
 echo 'WHATSAPP_MENTION_PATTERNS=["(?i)\\blegend\\b"]' >> "$H/.env"
@@ -28,12 +28,72 @@ python3 /app/sync.py restore || echo "restore failed"
 python3 /app/sync.py watch &
 trap 'python3 /app/sync.py save; exit 0' TERM INT
 
+# Pairing with phone number + code (no QR)
+cat > /app/pair.sh <<'PAIR_SH'
+#!/usr/bin/env bash
+if grep -qs '"account"' "$HOME/.hermes/whatsapp/session/creds.json"; then
+  echo "WhatsApp is already linked. You can close this page."; sleep 3600; exit 0
+fi
+D=$(dirname "$(find / -type f -path '*whatsapp-bridge/bridge.js' -not -path '*/node_modules/*' 2>/dev/null | head -n1)")
+cd "$D" || exit 1
+[ -d node_modules/@whiskeysockets/baileys ] || { echo "Installing, wait a few minutes..."; npm install; }
+cat > legend-pair.mjs <<'JS'
+import makeWASocket, { useMultiFileAuthState, fetchLatestBaileysVersion, Browsers, DisconnectReason } from '@whiskeysockets/baileys';
+import pino from 'pino';
+import fs from 'fs';
+import readline from 'readline';
+
+const dir = process.env.HOME + '/.hermes/whatsapp/session';
+const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+const answer = await new Promise(r => rl.question('Bot WhatsApp number (e.g. 2348012345678): ', r));
+rl.close();
+let number = answer.replace(/\D/g, '');
+if (number.startsWith('0')) number = '234' + number.slice(1);
+
+let tries = 0;
+async function start() {
+  const { state, saveCreds } = await useMultiFileAuthState(dir);
+  const { version } = await fetchLatestBaileysVersion();
+  const sock = makeWASocket({ auth: state, version, browser: Browsers.ubuntu('Chrome'), logger: pino({ level: 'silent' }) });
+  sock.ev.on('creds.update', saveCreds);
+  let asked = false;
+  sock.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
+    if (qr && !asked && !state.creds.account) {
+      asked = true;
+      try {
+        const code = await sock.requestPairingCode(number);
+        console.log('\n  YOUR CODE: ' + code.slice(0, 4) + '-' + code.slice(4));
+        console.log('\n  WhatsApp > Linked devices > Link a device > Link with phone number instead\n');
+      } catch (e) { console.log('Could not get code:', e.message); }
+    }
+    if (connection === 'open') {
+      console.log('CONNECTED! Wait 20 seconds...');
+      setTimeout(() => { console.log('Done. You can close this page.'); process.exit(0); }, 20000);
+    }
+    if (connection === 'close') {
+      const status = lastDisconnect?.error?.output?.statusCode;
+      if (status === DisconnectReason.restartRequired) return start();
+      if (!state.creds.account) fs.rmSync(dir, { recursive: true, force: true });
+      if (++tries < 3) return start();
+      console.log('Pairing failed (status ' + status + '). Refresh the page to try again.');
+      process.exit(1);
+    }
+  });
+}
+fs.mkdirSync(dir, { recursive: true });
+if (!fs.existsSync(dir + '/creds.json') || !fs.readFileSync(dir + '/creds.json', 'utf8').includes('"account"'))
+  fs.rmSync(dir, { recursive: true, force: true });
+start();
+JS
+exec node legend-pair.mjs
+PAIR_SH
+
 # Password-protected pairing page
-ttyd -p "${PORT:-10000}" -W -c "legend:$WEB_PASSWORD" hermes whatsapp &
+ttyd -p "${PORT:-10000}" -W -c "legend:$WEB_PASSWORD" bash /app/pair.sh &
 
 (
   while true; do
-    if [ -f "$H/platforms/whatsapp/session/creds.json" ] && ! pgrep -f -- --pair-only >/dev/null; then
+    if grep -qs '"account"' "$H/whatsapp/session/creds.json" && ! pgrep -f legend-pair.mjs >/dev/null; then
       hermes gateway || true
     fi
     sleep 10
