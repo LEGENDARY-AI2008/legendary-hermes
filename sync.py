@@ -3,7 +3,7 @@ import base64, hashlib, io, os, pathlib, sys, tarfile, time
 import psycopg
 from cryptography.fernet import Fernet
 
-DIR = pathlib.Path.home() / ".hermes/platforms/whatsapp/session"
+DIR = pathlib.Path.home() / ".hermes/whatsapp/session"
 KEY = Fernet(base64.urlsafe_b64encode(hashlib.sha256(os.environ["BACKUP_KEY"].encode()).digest()))
 
 def db():
@@ -21,7 +21,8 @@ def digest():
     return h.digest()
 
 def save():
-    if not (DIR / "creds.json").exists():
+    creds = DIR / "creds.json"
+    if not creds.exists() or b'"account"' not in creds.read_bytes():
         return
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
