@@ -34,6 +34,10 @@ cat > /app/pair.sh <<'PAIR_SH'
 if grep -qs '"account"' "$HOME/.hermes/whatsapp/session/creds.json"; then
   echo "WhatsApp is already linked. You can close this page."; sleep 3600; exit 0
 fi
+# Reopened page: show the running code instead of starting a second pairing
+if [ -f /tmp/pair.pid ] && kill -0 "$(cat /tmp/pair.pid)" 2>/dev/null; then
+  exec tail -n +1 -f /tmp/pair.log
+fi
 # Hermes keeps its own Node outside PATH
 NODE="$HOME/.hermes/node/bin/node"
 [ -x "$NODE" ] || NODE=$(find / -name node -path '*/bin/node' -not -path '/proc/*' -not -path '*/node_modules/*' 2>/dev/null | head -n1)
@@ -49,11 +53,21 @@ import fs from 'fs';
 import readline from 'readline';
 
 const dir = process.env.HOME + '/.hermes/whatsapp/session';
+// Keep pairing alive when the phone leaves the browser
+let entered = false;
+process.on('SIGHUP', () => { if (!entered) process.exit(0); });
+process.stdout.on('error', () => {});
+fs.writeFileSync('/tmp/pair.log', '');
+const print = console.log;
+console.log = (...a) => { fs.appendFileSync('/tmp/pair.log', a.join(' ') + '\n'); print(...a); };
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const answer = await new Promise(r => rl.question('Bot WhatsApp number (e.g. 2348012345678): ', r));
 rl.close();
 let number = answer.replace(/\D/g, '');
 if (number.startsWith('0')) number = '234' + number.slice(1);
+entered = true;
+fs.writeFileSync('/tmp/pair.pid', String(process.pid));
+setTimeout(() => { console.log('Timed out. Refresh the page to try again.'); process.exit(1); }, 600000);
 
 let tries = 0;
 async function start() {
