@@ -34,6 +34,11 @@ cat > /app/pair.sh <<'PAIR_SH'
 if grep -qs '"account"' "$HOME/.hermes/whatsapp/session/creds.json"; then
   echo "WhatsApp is already linked. You can close this page."; sleep 3600; exit 0
 fi
+# Hermes keeps its own Node outside PATH
+NODE="$HOME/.hermes/node/bin/node"
+[ -x "$NODE" ] || NODE=$(find / -name node -path '*/bin/node' -not -path '/proc/*' -not -path '*/node_modules/*' 2>/dev/null | head -n1)
+[ -x "$NODE" ] || { echo "Node not found"; sleep 3600; exit 1; }
+export PATH="$(dirname "$NODE"):$PATH"
 D=$(dirname "$(find / -type f -path '*whatsapp-bridge/bridge.js' -not -path '*/node_modules/*' 2>/dev/null | head -n1)")
 cd "$D" || exit 1
 [ -d node_modules/@whiskeysockets/baileys ] || { echo "Installing, wait a few minutes..."; npm install; }
