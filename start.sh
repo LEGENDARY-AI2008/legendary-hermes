@@ -2,9 +2,10 @@
 set -euo pipefail
 : "${OPENROUTER_API_KEY:?}" "${BACKUP_KEY:?}" "${DATABASE_URL:?}" "${WHATSAPP_ALLOWED_USERS:?}"
 H="$HOME/.hermes"
+S="$H/whatsapp/session"
 mkdir -p "$H" "$HOME/repo"
-mkdir -p "$H/whatsapp/session" "$H/platforms/whatsapp"
-ln -sfn "$H/whatsapp/session" "$H/platforms/whatsapp/session"
+mkdir -p "$S" "$H/platforms/whatsapp"
+ln -sfn "$S" "$H/platforms/whatsapp/session"
 cp /app/SOUL.md "$H/SOUL.md"
 {
   echo "WHATSAPP_ENABLED=true"
@@ -28,18 +29,37 @@ if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${BOT_REPO:-}" ]; then
   git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/${BOT_REPO}.git" "$HOME/repo" 2>/dev/null || echo "clone failed"
 fi
 
-python3 /app/sync.py restore || echo "restore failed"
-python3 /app/sync.py watch &
+# Health server first, so Render sees an open port while pairing. It serves an empty folder.
+mkdir -p /tmp/health
+python3 -m http.server "${PORT:-10000}" --directory /tmp/health >/dev/null 2>&1 &
+
+# A failed restore stops here (set -e), so a database hiccup never triggers a new pairing.
+python3 /app/sync.py restore
 trap 'python3 /app/sync.py save; exit 0' TERM INT
 
-if [ "${PAIR_MODE:-0}" = "1" ]; then
-  # Pairing only: password-protected QR page. Set PAIR_MODE back to 0 after pairing.
-  ttyd -p "${PORT:-10000}" -W -c "legend:${WEB_PASSWORD:?}" hermes whatsapp
-else
-  # Health server so Render sees an open port and UptimeRobot can ping it
-  python3 -m http.server "${PORT:-10000}" >/dev/null 2>&1 &
-  while true; do
-    hermes gateway || true
-    sleep 10
+if [ "${PAIR_MODE:-0}" = "1" ] || ! grep -q '"account"' "$S/creds.json" 2>/dev/null; then
+  : "${PAIR_PHONE:?set PAIR_PHONE to the bot number, country code first, digits only}"
+  paired=0
+  for attempt in 1 2 3; do
+    # A half-finished code pairing leaves creds that cannot log in, so start clean.
+    find "$S" -mindepth 1 -delete
+    echo "Pairing attempt $attempt of 3. Watch for PAIRING CODE below."
+    if timeout 600 bridge-node /opt/wa-bridge/bridge.js --pair-only --session "$S" \
+        && grep -q '"account"' "$S/creds.json" 2>/dev/null; then
+      paired=1
+      break
+    fi
+    sleep 30
   done
+  if [ "$paired" != "1" ]; then
+    echo "Pairing failed 3 times. Redeploy to try again."
+    sleep infinity
+  fi
+  python3 /app/sync.py save
 fi
+
+python3 /app/sync.py watch &
+while true; do
+  hermes gateway || true
+  sleep 10
+done
