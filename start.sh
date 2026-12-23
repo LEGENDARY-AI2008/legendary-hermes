@@ -14,6 +14,11 @@ cat >> "$H/SOUL.md" <<'SOUL'
 - "legend accept <numbers>" or "legend accept none": run `/usr/bin/python3 /app/groups.py accept <numbers>` and send the output exactly.
 Never run accept unless the person typed it.
 SOUL
+
+# First Gemini key is the fallback. GEMINI_KEYS is optional; empty means no fallback.
+GEMINI_FIRST="${GEMINI_KEYS:-}"
+GEMINI_FIRST="${GEMINI_FIRST%%,*}"
+
 {
   echo "WHATSAPP_ENABLED=true"
   echo "WHATSAPP_MODE=bot"
@@ -22,6 +27,9 @@ SOUL
   echo "WHATSAPP_GROUP_ALLOWED_USERS=${WHATSAPP_GROUP_ALLOWED_USERS:-}"
   echo "WHATSAPP_REQUIRE_MENTION=true"
   echo 'WHATSAPP_MENTION_PATTERNS=["(?i)^\\s*legend\\b"]'
+  if [ -n "$GEMINI_FIRST" ]; then
+    echo "GEMINI_API_KEY=$GEMINI_FIRST"
+  fi
 } > "$H/.env"
 chmod 600 "$H/.env"
 
@@ -29,7 +37,7 @@ chmod 600 "$H/.env"
 printf '%s' "$OPENROUTER_KEYS" > "$H/keys.txt"
 chmod 600 "$H/keys.txt"
 python3 /app/keys.py apply
-unset OPENROUTER_KEYS OPENROUTER_API_KEY
+unset OPENROUTER_KEYS OPENROUTER_API_KEY GEMINI_KEYS
 hermes auth reset openrouter || true
 
 hermes config set model.provider openrouter
@@ -40,6 +48,12 @@ hermes config set quick_commands.nextkey.type exec
 hermes config set quick_commands.nextkey.command "/usr/bin/python3 /app/keys.py next"
 hermes config set quick_commands.keystatus.type exec
 hermes config set quick_commands.keystatus.command "/usr/bin/python3 /app/keys.py status"
+
+# Backup model: if OpenRouter fails, Hermes switches to Gemini mid-session.
+# Verify this syntax against the Hermes fallback docs before relying on it.
+if [ -n "$GEMINI_FIRST" ]; then
+  hermes config set fallback_providers '[{"provider":"gemini","model":"gemini-2.5-flash-lite"}]'
+fi
 
 if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${BOT_REPO:-}" ]; then
   git config --global user.name "Legend Agent"
