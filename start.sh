@@ -6,7 +6,7 @@ mkdir -p "$H/whatsapp/session" "$HOME/repo"
 cp /app/SOUL.md "$H/SOUL.md"
 env | grep -E '^(WHATSAPP_|OPENROUTER_API_KEY=)' > "$H/.env"
 echo 'WHATSAPP_MENTION_PATTERNS=["(?i)\\blegend\\b"]' >> "$H/.env"
-printf '%s\n' WHATSAPP_ENABLED=true WHATSAPP_MODE=bot WHATSAPP_GROUP_POLICY=open WHATSAPP_REQUIRE_MENTION=true >> "$H/.env"
+printf '%s\n' WHATSAPP_ENABLED=true WHATSAPP_MODE=bot WHATSAPP_GROUP_POLICY=allowlist WHATSAPP_REQUIRE_MENTION=true >> "$H/.env"
 chmod 600 "$H/.env"
 
 hermes config set model.provider openrouter
