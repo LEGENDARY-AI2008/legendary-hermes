@@ -7,6 +7,13 @@ mkdir -p "$H" "$HOME/repo"
 mkdir -p "$S" "$H/platforms/whatsapp"
 ln -sfn "$S" "$H/platforms/whatsapp/session"
 cp /app/SOUL.md "$H/SOUL.md"
+cat >> "$H/SOUL.md" <<'SOUL'
+
+## Group commands (only in a direct message, never inside a group)
+- "legend groups": run `/usr/bin/python3 /app/groups.py list` and send the output exactly.
+- "legend accept <numbers>" or "legend accept none": run `/usr/bin/python3 /app/groups.py accept <numbers>` and send the output exactly.
+Never run accept unless the person typed it.
+SOUL
 {
   echo "WHATSAPP_ENABLED=true"
   echo "WHATSAPP_MODE=bot"
@@ -36,6 +43,8 @@ python3 -m http.server "${PORT:-10000}" --directory /tmp/health >/dev/null 2>&1 
 
 # A failed restore stops here (set -e), so a database hiccup never triggers a new pairing.
 python3 /app/sync.py restore
+# Re-apply the groups chosen earlier (they come back with the session restore).
+python3 /app/groups.py apply
 GW=""
 trap '[ -n "$GW" ] && kill "$GW" 2>/dev/null && wait "$GW" 2>/dev/null; python3 /app/sync.py save; exit 0' TERM INT
 
@@ -65,6 +74,11 @@ while true; do
   # Run in the background so the TERM trap can save the session at once.
   hermes gateway &
   GW=$!
+  while kill -0 "$GW" 2>/dev/null; do
+    # groups.py creates this file after a new choice. Wait so the reply goes out first.
+    if [ -f "$H/restart" ]; then rm -f "$H/restart"; sleep 15; kill "$GW" 2>/dev/null || true; fi
+    sleep 3
+  done
   wait "$GW" || true
   sleep 10
 done
