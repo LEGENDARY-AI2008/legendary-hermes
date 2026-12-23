@@ -3,6 +3,8 @@ set -euo pipefail
 : "${OPENROUTER_API_KEY:?}" "${BACKUP_KEY:?}" "${DATABASE_URL:?}" "${WHATSAPP_ALLOWED_USERS:?}"
 H="$HOME/.hermes"
 mkdir -p "$H" "$HOME/repo"
+mkdir -p "$H/whatsapp/session" "$H/platforms/whatsapp"
+ln -sfn "$H/whatsapp/session" "$H/platforms/whatsapp/session"
 cp /app/SOUL.md "$H/SOUL.md"
 {
   echo "WHATSAPP_ENABLED=true"
