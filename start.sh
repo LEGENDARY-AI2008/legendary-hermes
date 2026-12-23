@@ -15,7 +15,7 @@ cat >> "$H/SOUL.md" <<'SOUL'
 Never run accept unless the person typed it.
 SOUL
 
-# First Gemini key is the fallback. GEMINI_KEYS is optional; empty means no fallback.
+# First Gemini key is the fallback. GEMINI_KEYS is optional; empty means no Gemini fallback.
 GEMINI_FIRST="${GEMINI_KEYS:-}"
 GEMINI_FIRST="${GEMINI_FIRST%%,*}"
 
@@ -49,10 +49,11 @@ hermes config set quick_commands.nextkey.command "/usr/bin/python3 /app/keys.py 
 hermes config set quick_commands.keystatus.type exec
 hermes config set quick_commands.keystatus.command "/usr/bin/python3 /app/keys.py status"
 
-# Backup model: if OpenRouter fails, Hermes switches to Gemini mid-session.
-# Verify this syntax against the Hermes fallback docs before relying on it.
+# Backup models: the heuristic plugin picks Gemini and OpenRouter fallback models
+# and keeps them updated when providers change models.
+hermes fallback-heuristic free-providers || true
 if [ -n "$GEMINI_FIRST" ]; then
-  hermes config set fallback_providers '[{"provider":"gemini","model":"gemini-2.5-flash-lite"}]'
+  hermes fallback-heuristic setup openrouter,gemini || true
 fi
 
 if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${BOT_REPO:-}" ]; then
