@@ -17,7 +17,10 @@ def files():
 def digest():
     h = hashlib.sha256()
     for p in files():
-        h.update(p.name.encode() + p.read_bytes())
+        try:
+            h.update(p.name.encode() + p.read_bytes())
+        except FileNotFoundError:  # the bridge deleted it while we were reading
+            pass
     return h.digest()
 
 def save():
@@ -27,7 +30,10 @@ def save():
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as t:
         for p in files():
-            t.add(p, arcname=str(p.relative_to(DIR)))
+            try:
+                t.add(p, arcname=str(p.relative_to(DIR)))
+            except FileNotFoundError:
+                pass
     with db() as c:
         c.execute("INSERT INTO wa_session VALUES (1, %s) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
                   (KEY.encrypt(buf.getvalue()),))
