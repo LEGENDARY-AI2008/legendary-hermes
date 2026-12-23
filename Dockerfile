@@ -13,5 +13,5 @@ RUN set -e; \
     "$N" --check "$D/bridge.js"; \
     ln -sf "$N" /usr/local/bin/bridge-node; ln -s "$D" /opt/wa-bridge
 WORKDIR /app
-COPY start.sh sync.py groups.py SOUL.md ./
+COPY start.sh sync.py groups.py keys.py SOUL.md ./
 CMD ["bash", "/app/start.sh"]
