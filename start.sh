@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-: "${OPENROUTER_API_KEY:?}" "${BACKUP_KEY:?}" "${DATABASE_URL:?}" "${WHATSAPP_ALLOWED_USERS:?}"
+: "${OPENROUTER_KEYS:?}" "${BACKUP_KEY:?}" "${DATABASE_URL:?}" "${WHATSAPP_ALLOWED_USERS:?}"
 H="$HOME/.hermes"
 S="$H/whatsapp/session"
 mkdir -p "$H" "$HOME/repo"
@@ -22,14 +22,24 @@ SOUL
   echo "WHATSAPP_GROUP_ALLOWED_USERS=${WHATSAPP_GROUP_ALLOWED_USERS:-}"
   echo "WHATSAPP_REQUIRE_MENTION=true"
   echo 'WHATSAPP_MENTION_PATTERNS=["(?i)^\\s*legend\\b"]'
-  echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
 } > "$H/.env"
 chmod 600 "$H/.env"
+
+# OpenRouter keys: comma separated. keys.py writes the active one into .env.
+printf '%s' "$OPENROUTER_KEYS" > "$H/keys.txt"
+chmod 600 "$H/keys.txt"
+python3 /app/keys.py apply
+unset OPENROUTER_KEYS OPENROUTER_API_KEY
+hermes auth reset openrouter || true
 
 hermes config set model.provider openrouter
 hermes config set model.default "${MODEL:-openrouter/free}"
 hermes config set terminal.cwd "$HOME/repo"
 hermes config set whatsapp.unauthorized_dm_behavior ignore
+hermes config set quick_commands.nextkey.type exec
+hermes config set quick_commands.nextkey.command "/usr/bin/python3 /app/keys.py next"
+hermes config set quick_commands.keystatus.type exec
+hermes config set quick_commands.keystatus.command "/usr/bin/python3 /app/keys.py status"
 
 if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "${BOT_REPO:-}" ]; then
   git config --global user.name "Legend Agent"
@@ -75,7 +85,7 @@ while true; do
   hermes gateway &
   GW=$!
   while kill -0 "$GW" 2>/dev/null; do
-    # groups.py creates this file after a new choice. Wait so the reply goes out first.
+    # groups.py and keys.py create this file. Wait so the reply goes out first.
     if [ -f "$H/restart" ]; then rm -f "$H/restart"; sleep 15; kill "$GW" 2>/dev/null || true; fi
     sleep 3
   done
