@@ -11,15 +11,15 @@ cp /app/SOUL.md "$H/SOUL.md"
   echo "WHATSAPP_ENABLED=true"
   echo "WHATSAPP_MODE=bot"
   echo "WHATSAPP_ALLOWED_USERS=$WHATSAPP_ALLOWED_USERS"
-  echo "WHATSAPP_GROUP_POLICY=pairing"
+  echo "WHATSAPP_GROUP_POLICY=open"
   echo "WHATSAPP_REQUIRE_MENTION=true"
-  echo 'WHATSAPP_MENTION_PATTERNS=["(?i)\\blegend\\b"]'
+  echo 'WHATSAPP_MENTION_PATTERNS=["(?i)^\\s*legend\\b"]'
   echo "OPENROUTER_API_KEY=$OPENROUTER_API_KEY"
 } > "$H/.env"
 chmod 600 "$H/.env"
 
 hermes config set model.provider openrouter
-hermes config set model.default "${MODEL:-deepseek/deepseek-chat}"
+hermes config set model.default "${MODEL:-openrouter/free}"
 hermes config set terminal.cwd "$HOME/repo"
 hermes config set whatsapp.unauthorized_dm_behavior ignore
 
@@ -35,7 +35,8 @@ python3 -m http.server "${PORT:-10000}" --directory /tmp/health >/dev/null 2>&1 
 
 # A failed restore stops here (set -e), so a database hiccup never triggers a new pairing.
 python3 /app/sync.py restore
-trap 'python3 /app/sync.py save; exit 0' TERM INT
+GW=""
+trap '[ -n "$GW" ] && kill "$GW" 2>/dev/null && wait "$GW" 2>/dev/null; python3 /app/sync.py save; exit 0' TERM INT
 
 if [ "${PAIR_MODE:-0}" = "1" ] || ! grep -q '"account"' "$S/creds.json" 2>/dev/null; then
   : "${PAIR_PHONE:?set PAIR_PHONE to the bot number, country code first, digits only}"
@@ -60,6 +61,9 @@ fi
 
 python3 /app/sync.py watch &
 while true; do
-  hermes gateway || true
+  # Run in the background so the TERM trap can save the session at once.
+  hermes gateway &
+  GW=$!
+  wait "$GW" || true
   sleep 10
 done
