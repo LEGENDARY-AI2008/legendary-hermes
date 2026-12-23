@@ -31,9 +31,11 @@ python3 /app/sync.py watch &
 trap 'python3 /app/sync.py save; exit 0' TERM INT
 
 if [ "${PAIR_MODE:-0}" = "1" ]; then
-  # Pairing only: open the password-protected page, scan the QR, then set PAIR_MODE to 0
+  # Pairing only: password-protected QR page. Set PAIR_MODE back to 0 after pairing.
   ttyd -p "${PORT:-10000}" -W -c "legend:${WEB_PASSWORD:?}" hermes whatsapp
 else
+  # Health server so Render sees an open port and UptimeRobot can ping it
+  python3 -m http.server "${PORT:-10000}" >/dev/null 2>&1 &
   while true; do
     hermes gateway || true
     sleep 10
